@@ -17,6 +17,7 @@ export default defineConfig({
       triggers.scheduled({ schedule: "3/10 * * * *" }),
       triggers.scheduled({ schedule: "27 3 * * *" }),
     ],
+    workersDev: false,
     env: {
       WEATHER_LOCATION: bindings.json({ lat: 43.3302, long: 145.5834 }),
       DB: bindings.d1({
