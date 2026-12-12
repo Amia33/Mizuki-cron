@@ -155,3 +155,24 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# dev
+.cloudflare/
+.wrangler/
+.vscode/*
+!.vscode/launch.json
+!.vscode/*.code-snippets
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf
+
+# env
+.dev.vars
+
+# logs
+pnpm-debug.log*
+
+# misc
+.DS_Store
+
+.commandcode
