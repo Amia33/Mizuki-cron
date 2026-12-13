@@ -9,14 +9,14 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "hono": "^5.0.1"
+    "hono": "^5.0.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
     "@eslint/js": "^10.0.1",
     "@hono/cli": "^1.0.0",
     "cf": "^1.1.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
