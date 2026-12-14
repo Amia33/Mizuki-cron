@@ -15,7 +15,7 @@ export default defineConfig({
     placement: { mode: "smart" },
     triggers: [
       triggers.scheduled({ schedule: "3/10 * * * *" }),
-      triggers.scheduled({ schedule: "27 3 * * *" }),
+      triggers.scheduled({ schedule: "27 20 * * *" }),
     ],
     workersDev: false,
     env: {
