@@ -31,6 +31,11 @@ type FreeWeatherResponse = {
   timezone?: number;
 };
 
+type ReverseGeocodeResult = {
+  name: string;
+  local_names?: Record<string, string>;
+};
+
 type OneCallCurrentResponse = {
   timezone_offset?: number;
   data: Array<{
@@ -80,10 +85,31 @@ async function fetchJson<T>(url: URL): Promise<T> {
   return response.json<T>();
 }
 
+export async function fetchLocationName(
+  apiKey: string,
+  location: WeatherLocation,
+  lang: string,
+): Promise<string | null> {
+  const url = new URL("/geo/1.0/reverse", API_BASE);
+  url.searchParams.set("lat", String(location.lat));
+  url.searchParams.set("lon", String(location.long));
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("appid", apiKey);
+
+  const data = await fetchJson<ReverseGeocodeResult[]>(url);
+  const place = data[0];
+  if (!place) {
+    return null;
+  }
+
+  return place.local_names?.[lang] ?? place.name;
+}
+
 export async function fetchFreeWeather(
   apiKey: string,
   location: WeatherLocation,
   lang: string,
+  locationName: string | null,
 ): Promise<WeatherSnapshot> {
   const url = new URL("/data/2.5/weather", API_BASE);
   url.searchParams.set("lat", String(location.lat));
@@ -96,6 +122,7 @@ export async function fetchFreeWeather(
 
   return {
     source: "free",
+    location: locationName,
     timezoneOffset: data.timezone ?? null,
     observedAt: data.dt,
     temp: data.main.temp,
@@ -121,6 +148,7 @@ export async function fetchOneCallWeather(
   apiKey: string,
   location: WeatherLocation,
   lang: string,
+  locationName: string | null,
 ): Promise<WeatherSnapshot> {
   const url = new URL("/data/4.0/onecall/current", API_BASE);
   url.searchParams.set("lat", String(location.lat));
@@ -139,6 +167,7 @@ export async function fetchOneCallWeather(
 
   return {
     source: "onecall",
+    location: locationName,
     timezoneOffset: data.timezone_offset ?? null,
     observedAt: current.dt,
     temp: current.temp,

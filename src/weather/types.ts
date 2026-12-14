@@ -7,6 +7,7 @@ export type WeatherCondition = {
 
 export type WeatherSnapshot = {
   source: WeatherApiSource;
+  location: string | null;
   timezoneOffset: number | null;
   observedAt: number;
   temp: number;

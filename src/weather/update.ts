@@ -1,4 +1,8 @@
-import { fetchFreeWeather, fetchOneCallWeather } from "./openweather.ts";
+import {
+  fetchFreeWeather,
+  fetchLocationName,
+  fetchOneCallWeather,
+} from "./openweather.ts";
 import { FREE_KEY, ONE_CALL_KEY, storeSnapshot } from "./store.ts";
 import type { WeatherApiSource, WeatherSnapshot } from "./types.ts";
 
@@ -34,13 +38,22 @@ export async function updateWeather(env: Env): Promise<void> {
   const location = env.WEATHER_LOCATION;
   const bucket = env.WEATHER_BUCKET;
 
+  let locationName: string | null = null;
+  try {
+    locationName = await fetchLocationName(apiKey, location, lang);
+  } catch (error) {
+    console.warn("reverse geocoding failed", {
+      error: describeError(error),
+    });
+  }
+
   const jobs: Array<{ source: WeatherApiSource; promise: Promise<void> }> = [];
 
   if (onecall) {
     jobs.push({
       source: "onecall",
       promise: updateSource(bucket, ONE_CALL_KEY, "onecall", () =>
-        fetchOneCallWeather(apiKey, location, lang),
+        fetchOneCallWeather(apiKey, location, lang, locationName),
       ),
     });
   }
@@ -49,7 +62,7 @@ export async function updateWeather(env: Env): Promise<void> {
     jobs.push({
       source: "free",
       promise: updateSource(bucket, FREE_KEY, "free", () =>
-        fetchFreeWeather(apiKey, location, lang),
+        fetchFreeWeather(apiKey, location, lang, locationName),
       ),
     });
   }
