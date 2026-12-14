@@ -17,7 +17,6 @@ export async function storeSnapshot(
     },
     customMetadata: {
       source: snapshot.source,
-      fetchedAt: new Date(snapshot.fetchedAt * 1000).toISOString(),
     },
   });
 }

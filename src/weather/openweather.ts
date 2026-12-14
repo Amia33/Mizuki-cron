@@ -2,14 +2,9 @@ import type { WeatherCondition, WeatherSnapshot } from "./types.ts";
 
 const API_BASE = "https://api.openweathermap.org";
 
-type WeatherLocation = {
-  lat: number;
-  long: number;
-};
+type WeatherLocation = Env["WEATHER_LOCATION"];
 
 type OpenWeatherCondition = {
-  id: number;
-  main: string;
   description: string;
   icon: string;
 };
@@ -19,13 +14,10 @@ type Precipitation = {
 };
 
 type FreeWeatherResponse = {
-  coord: { lon: number; lat: number };
   weather: OpenWeatherCondition[];
   main: {
     temp: number;
     feels_like: number;
-    temp_min?: number;
-    temp_max?: number;
     pressure: number;
     humidity: number;
   };
@@ -35,15 +27,11 @@ type FreeWeatherResponse = {
   snow?: Precipitation;
   clouds?: { all: number };
   dt: number;
-  sys: { country?: string; sunrise?: number; sunset?: number };
+  sys: { sunrise?: number; sunset?: number };
   timezone?: number;
-  name?: string;
 };
 
 type OneCallCurrentResponse = {
-  lat: number;
-  lon: number;
-  timezone?: string;
   timezone_offset?: number;
   data: Array<{
     dt: number;
@@ -75,8 +63,6 @@ function pickCondition(
   }
 
   return {
-    id: condition.id,
-    main: condition.main,
     description: condition.description,
     icon: condition.icon,
   };
@@ -97,33 +83,23 @@ async function fetchJson<T>(url: URL): Promise<T> {
 export async function fetchFreeWeather(
   apiKey: string,
   location: WeatherLocation,
-  fetchedAt = Math.floor(Date.now() / 1000),
+  lang: string,
 ): Promise<WeatherSnapshot> {
   const url = new URL("/data/2.5/weather", API_BASE);
   url.searchParams.set("lat", String(location.lat));
   url.searchParams.set("lon", String(location.long));
   url.searchParams.set("units", "metric");
+  url.searchParams.set("lang", lang);
   url.searchParams.set("appid", apiKey);
 
   const data = await fetchJson<FreeWeatherResponse>(url);
 
   return {
     source: "free",
-    units: "metric",
-    location: {
-      lat: data.coord.lat,
-      lon: data.coord.lon,
-      name: data.name ?? null,
-      country: data.sys.country ?? null,
-      timezone: null,
-      timezoneOffset: data.timezone ?? null,
-    },
+    timezoneOffset: data.timezone ?? null,
     observedAt: data.dt,
-    fetchedAt,
     temp: data.main.temp,
     feelsLike: data.main.feels_like,
-    tempMin: data.main.temp_min ?? null,
-    tempMax: data.main.temp_max ?? null,
     dewPoint: null,
     pressure: data.main.pressure,
     humidity: data.main.humidity,
@@ -144,12 +120,13 @@ export async function fetchFreeWeather(
 export async function fetchOneCallWeather(
   apiKey: string,
   location: WeatherLocation,
-  fetchedAt = Math.floor(Date.now() / 1000),
+  lang: string,
 ): Promise<WeatherSnapshot> {
   const url = new URL("/data/4.0/onecall/current", API_BASE);
   url.searchParams.set("lat", String(location.lat));
   url.searchParams.set("lon", String(location.long));
   url.searchParams.set("units", "metric");
+  url.searchParams.set("lang", lang);
   url.searchParams.set("appid", apiKey);
 
   const data = await fetchJson<OneCallCurrentResponse>(url);
@@ -162,21 +139,10 @@ export async function fetchOneCallWeather(
 
   return {
     source: "onecall",
-    units: "metric",
-    location: {
-      lat: data.lat,
-      lon: data.lon,
-      name: null,
-      country: null,
-      timezone: data.timezone ?? null,
-      timezoneOffset: data.timezone_offset ?? null,
-    },
+    timezoneOffset: data.timezone_offset ?? null,
     observedAt: current.dt,
-    fetchedAt,
     temp: current.temp,
     feelsLike: current.feels_like,
-    tempMin: null,
-    tempMax: null,
     dewPoint: current.dew_point,
     pressure: current.pressure,
     humidity: current.humidity,

@@ -20,7 +20,7 @@ export default defineConfig({
     workersDev: false,
     env: {
       WEATHER_LOCATION: bindings.json({ lat: 43.3302, long: 145.5834 }),
-      OPENWEATHER_API: bindings.json({ free: true, onecall: true }),
+      OPENWEATHER_API: bindings.json({ free: true, onecall: true, lang: "ja" }),
       DB: bindings.d1({
         id: "0cb7487d-ad12-4818-9a76-67d33b105f4f",
         name: "mizuki-blog",

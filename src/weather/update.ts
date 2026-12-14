@@ -15,7 +15,6 @@ async function updateSource(
     source,
     key,
     observedAt: snapshot.observedAt,
-    fetchedAt: snapshot.fetchedAt,
   });
 }
 
@@ -24,7 +23,7 @@ function describeError(error: unknown): string {
 }
 
 export async function updateWeather(env: Env): Promise<void> {
-  const { free, onecall } = env.OPENWEATHER_API;
+  const { free, onecall, lang } = env.OPENWEATHER_API;
 
   if (!free && !onecall) {
     console.warn("weather update skipped: no API enabled in OPENWEATHER_API");
@@ -41,7 +40,7 @@ export async function updateWeather(env: Env): Promise<void> {
     jobs.push({
       source: "onecall",
       promise: updateSource(bucket, ONE_CALL_KEY, "onecall", () =>
-        fetchOneCallWeather(apiKey, location),
+        fetchOneCallWeather(apiKey, location, lang),
       ),
     });
   }
@@ -50,7 +49,7 @@ export async function updateWeather(env: Env): Promise<void> {
     jobs.push({
       source: "free",
       promise: updateSource(bucket, FREE_KEY, "free", () =>
-        fetchFreeWeather(apiKey, location),
+        fetchFreeWeather(apiKey, location, lang),
       ),
     });
   }
