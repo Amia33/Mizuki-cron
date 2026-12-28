@@ -12,7 +12,6 @@ const WEATHER_CONTENT_TYPE = "application/json; charset=utf-8";
 const WEATHER_CACHE_CONTROL =
   "public, max-age=14400, stale-while-revalidate=600";
 const FETCH_TIMEOUT_MS = 10_000;
-const SHARED_OPTIONAL_KEYS = ["rain", "snow"] as const;
 
 type EndpointName = "current" | "onecall";
 
@@ -20,7 +19,8 @@ interface NormalizedWeather {
   location: string;
   timezone_offset: number;
   dt: number;
-  weather: unknown[];
+  weather_name: string;
+  weather_icon: string;
   sunrise: number | null;
   sunset: number | null;
   temp: number;
@@ -34,8 +34,8 @@ interface NormalizedWeather {
   wind_speed: number;
   wind_deg: number;
   wind_gust: number | null;
-  rain?: unknown;
-  snow?: unknown;
+  rain: number | null;
+  snow: number | null;
 }
 
 interface EndpointConfig {
@@ -70,16 +70,11 @@ function errorClassName(error: unknown): string {
   return error instanceof Error ? error.name : "UnknownError";
 }
 
-function addSharedOptionalFields(
-  source: Record<string, unknown>,
-  normalized: NormalizedWeather,
-): void {
-  for (const key of SHARED_OPTIONAL_KEYS) {
-    const value = source[key];
-    if (value !== undefined && value !== null) {
-      normalized[key] = value;
-    }
+function extractHourlyPrecipitation(value: unknown): number | null {
+  if (!isRecord(value)) {
+    return null;
   }
+  return finiteNumberOrNull(value["1h"]);
 }
 
 function normalizeFreeCurrent(
@@ -94,14 +89,19 @@ function normalizeFreeCurrent(
   const sys = data.sys;
   const wind = data.wind;
   const clouds = data.clouds;
+  const weatherEntry = isNonEmptyArray(weather) ? weather[0] : undefined;
   if (
-    !isNonEmptyArray(weather) ||
-    !isRecord(weather[0]) ||
+    !isRecord(weatherEntry) ||
     !isRecord(main) ||
     !isRecord(sys) ||
     !isRecord(wind) ||
     !isRecord(clouds)
   ) {
+    return null;
+  }
+  const weatherName = weatherEntry.description;
+  const weatherIcon = weatherEntry.icon;
+  if (typeof weatherName !== "string" || typeof weatherIcon !== "string") {
     return null;
   }
 
@@ -132,7 +132,8 @@ function normalizeFreeCurrent(
     location: locationName,
     timezone_offset: timezoneOffset,
     dt,
-    weather,
+    weather_name: weatherName,
+    weather_icon: weatherIcon,
     sunrise: finiteNumberOrNull(sys.sunrise),
     sunset: finiteNumberOrNull(sys.sunset),
     temp,
@@ -146,8 +147,9 @@ function normalizeFreeCurrent(
     wind_speed: windSpeed,
     wind_deg: windDeg,
     wind_gust: finiteNumberOrNull(wind.gust),
+    rain: extractHourlyPrecipitation(data.rain),
+    snow: extractHourlyPrecipitation(data.snow),
   };
-  addSharedOptionalFields(data, normalized);
   return normalized;
 }
 
@@ -170,8 +172,15 @@ function normalizeOneCallCurrent(
   if (!isRecord(current)) {
     return null;
   }
-  const weather = current.weather;
-  if (!isNonEmptyArray(weather) || !isRecord(weather[0])) {
+  const weatherEntry = isNonEmptyArray(current.weather)
+    ? current.weather[0]
+    : undefined;
+  if (!isRecord(weatherEntry)) {
+    return null;
+  }
+  const weatherName = weatherEntry.description;
+  const weatherIcon = weatherEntry.icon;
+  if (typeof weatherName !== "string" || typeof weatherIcon !== "string") {
     return null;
   }
 
@@ -202,7 +211,8 @@ function normalizeOneCallCurrent(
     location: locationName,
     timezone_offset: timezoneOffset,
     dt,
-    weather,
+    weather_name: weatherName,
+    weather_icon: weatherIcon,
     sunrise: finiteNumberOrNull(current.sunrise),
     sunset: finiteNumberOrNull(current.sunset),
     temp,
@@ -216,8 +226,9 @@ function normalizeOneCallCurrent(
     wind_speed: windSpeed,
     wind_deg: windDeg,
     wind_gust: finiteNumberOrNull(current.wind_gust),
+    rain: extractHourlyPrecipitation(current.rain),
+    snow: extractHourlyPrecipitation(current.snow),
   };
-  addSharedOptionalFields(current, normalized);
   return normalized;
 }
 

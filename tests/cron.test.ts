@@ -59,7 +59,7 @@ type ServerOptions = {
 const TEST_API_KEY = "test-api-key";
 const TEST_LOCATION = { name: "Test Location", lat: 43.33, lon: 145.58 };
 const BOTH_TYPES = { free: true, onecall: true };
-const CACHE_CONTROL = "public, max-age=14400, stale-while-revalidate=60";
+const CACHE_CONTROL = "public, max-age=14400, stale-while-revalidate=600";
 
 const FREE_CURRENT_FIXTURE = {
   coord: { lon: TEST_LOCATION.lon, lat: TEST_LOCATION.lat },
@@ -108,6 +108,7 @@ const ONECALL_CURRENT_FIXTURE = {
       weather: [
         { id: 800, main: "Clear", description: "clear sky", icon: "01d" },
       ],
+      alerts: ["test-alert-id"],
     },
   ],
 };
@@ -116,7 +117,8 @@ const NORMALIZED_FREE_CURRENT = {
   location: TEST_LOCATION.name,
   timezone_offset: 32400,
   dt: 1798967332,
-  weather: FREE_CURRENT_FIXTURE.weather,
+  weather_name: "clear sky",
+  weather_icon: "01d",
   sunrise: 1798950000,
   sunset: 1798980000,
   temp: 5.2,
@@ -130,13 +132,16 @@ const NORMALIZED_FREE_CURRENT = {
   wind_speed: 3.1,
   wind_deg: 210,
   wind_gust: 12.65,
+  rain: null,
+  snow: null,
 };
 
 const NORMALIZED_ONECALL_CURRENT = {
   location: TEST_LOCATION.name,
   timezone_offset: 32400,
   dt: 1798967332,
-  weather: ONECALL_CURRENT_FIXTURE.data[0].weather,
+  weather_name: "clear sky",
+  weather_icon: "01d",
   sunrise: 1798950000,
   sunset: 1798980000,
   temp: 5.2,
@@ -150,6 +155,8 @@ const NORMALIZED_ONECALL_CURRENT = {
   wind_speed: 3.1,
   wind_deg: 210,
   wind_gust: 12.65,
+  rain: null,
+  snow: null,
 };
 
 const CREATE_GRANTS_TABLE = `CREATE TABLE IF NOT EXISTS unlock_grants (
@@ -355,6 +362,7 @@ describe("mizuki-cron worker", () => {
       );
       expect(onecall?.object.httpMetadata?.cacheControl).toBe(CACHE_CONTROL);
       expect(onecall?.body).toEqual(NORMALIZED_ONECALL_CURRENT);
+      expect(onecall?.body).not.toHaveProperty("alerts");
 
       const logs = JSON.stringify(server.getLogs());
       expect(logs).toContain("weather");
@@ -362,7 +370,7 @@ describe("mizuki-cron worker", () => {
       expect(logs).not.toContain("appid=");
     });
 
-    it("copies shared optional rain and snow fields when present", async () => {
+    it("flattens hourly rain and snow values and defaults missing values to null", async () => {
       const [onecallCurrent] = ONECALL_CURRENT_FIXTURE.data;
       mockOpenWeather((url) => {
         if (url.pathname === "/data/2.5/weather") {
@@ -393,13 +401,13 @@ describe("mizuki-cron worker", () => {
       const current = await getStored(env, "weather/current.json");
       expect(current?.body).toEqual({
         ...NORMALIZED_FREE_CURRENT,
-        rain: { "1h": 1.2 },
+        rain: 1.2,
       });
       const onecall = await getStored(env, "weather/onecall.json");
       expect(onecall?.body).toEqual({
         ...NORMALIZED_ONECALL_CURRENT,
-        rain: { "1h": 1.2 },
-        snow: { "1h": 0.3 },
+        rain: 1.2,
+        snow: 0.3,
       });
     });
 
