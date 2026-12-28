@@ -27,6 +27,7 @@ type TestEnv = {
         all(): Promise<{ results: unknown[] }>;
       };
       run(): Promise<{ meta?: { changes?: number } }>;
+      all(): Promise<{ results: unknown[] }>;
     };
   };
   SESSION: {
@@ -58,7 +59,7 @@ type ServerOptions = {
 const TEST_API_KEY = "test-api-key";
 const TEST_LOCATION = { name: "Test Location", lat: 43.33, lon: 145.58 };
 const BOTH_TYPES = { free: true, onecall: true };
-const CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=60";
+const CACHE_CONTROL = "public, max-age=14400, stale-while-revalidate=60";
 
 const FREE_CURRENT_FIXTURE = {
   coord: { lon: TEST_LOCATION.lon, lat: TEST_LOCATION.lat },
@@ -73,7 +74,7 @@ const FREE_CURRENT_FIXTURE = {
     humidity: 61,
   },
   visibility: 10000,
-  wind: { speed: 3.1, deg: 210 },
+  wind: { speed: 3.1, deg: 210, gust: 12.65 },
   clouds: { all: 0 },
   dt: 1798967332,
   sys: { country: "JP", sunrise: 1798950000, sunset: 1798980000 },
@@ -103,11 +104,52 @@ const ONECALL_CURRENT_FIXTURE = {
       visibility: 10000,
       wind_speed: 3.1,
       wind_deg: 210,
+      wind_gust: 12.65,
       weather: [
         { id: 800, main: "Clear", description: "clear sky", icon: "01d" },
       ],
     },
   ],
+};
+
+const NORMALIZED_FREE_CURRENT = {
+  location: TEST_LOCATION.name,
+  timezone_offset: 32400,
+  dt: 1798967332,
+  weather: FREE_CURRENT_FIXTURE.weather,
+  sunrise: 1798950000,
+  sunset: 1798980000,
+  temp: 5.2,
+  feels_like: 2.1,
+  pressure: 1012,
+  humidity: 61,
+  dew_point: null,
+  uvi: null,
+  clouds: 0,
+  visibility: 10000,
+  wind_speed: 3.1,
+  wind_deg: 210,
+  wind_gust: 12.65,
+};
+
+const NORMALIZED_ONECALL_CURRENT = {
+  location: TEST_LOCATION.name,
+  timezone_offset: 32400,
+  dt: 1798967332,
+  weather: ONECALL_CURRENT_FIXTURE.data[0].weather,
+  sunrise: 1798950000,
+  sunset: 1798980000,
+  temp: 5.2,
+  feels_like: 2.1,
+  pressure: 1012,
+  humidity: 61,
+  dew_point: 2.3,
+  uvi: 0.4,
+  clouds: 0,
+  visibility: 10000,
+  wind_speed: 3.1,
+  wind_deg: 210,
+  wind_gust: 12.65,
 };
 
 const CREATE_GRANTS_TABLE = `CREATE TABLE IF NOT EXISTS unlock_grants (
@@ -290,7 +332,7 @@ describe("mizuki-cron worker", () => {
         expect(url.searchParams.get("lon")).toBe(String(TEST_LOCATION.lon));
         expect(url.searchParams.get("appid")).toBe(TEST_API_KEY);
         expect(url.searchParams.get("units")).toBe("metric");
-        expect(url.searchParams.get("lang")).toBe("en");
+        expect(url.searchParams.get("lang")).toBe("ja");
       }
 
       const current = await getStored(env, "weather/current.json");
@@ -304,15 +346,7 @@ describe("mizuki-cron worker", () => {
         endpoint: "current",
         locationName: TEST_LOCATION.name,
       });
-      expect(current?.body).toMatchObject({
-        provider: "OpenWeather",
-        endpoint: "current",
-        location: TEST_LOCATION,
-        units: "metric",
-        lang: "en",
-        data: FREE_CURRENT_FIXTURE,
-      });
-      expect(typeof current?.body.fetchedAt).toBe("string");
+      expect(current?.body).toEqual(NORMALIZED_FREE_CURRENT);
 
       const onecall = await getStored(env, "weather/onecall.json");
       expect(onecall).not.toBeNull();
@@ -320,19 +354,53 @@ describe("mizuki-cron worker", () => {
         "application/json; charset=utf-8",
       );
       expect(onecall?.object.httpMetadata?.cacheControl).toBe(CACHE_CONTROL);
-      expect(onecall?.body).toMatchObject({
-        provider: "OpenWeather",
-        endpoint: "onecall",
-        location: TEST_LOCATION,
-        units: "metric",
-        lang: "en",
-        data: ONECALL_CURRENT_FIXTURE,
-      });
+      expect(onecall?.body).toEqual(NORMALIZED_ONECALL_CURRENT);
 
       const logs = JSON.stringify(server.getLogs());
       expect(logs).toContain("weather");
       expect(logs).not.toContain(TEST_API_KEY);
       expect(logs).not.toContain("appid=");
+    });
+
+    it("copies shared optional rain and snow fields when present", async () => {
+      const [onecallCurrent] = ONECALL_CURRENT_FIXTURE.data;
+      mockOpenWeather((url) => {
+        if (url.pathname === "/data/2.5/weather") {
+          return Response.json({
+            ...FREE_CURRENT_FIXTURE,
+            rain: { "1h": 1.2 },
+          });
+        }
+        if (url.pathname === "/data/4.0/onecall/current") {
+          return Response.json({
+            ...ONECALL_CURRENT_FIXTURE,
+            data: [
+              {
+                ...onecallCurrent,
+                rain: { "1h": 1.2 },
+                snow: { "1h": 0.3 },
+              },
+            ],
+          });
+        }
+        return new Response("not found", { status: 404 });
+      });
+      await worker.scheduled({
+        cron: "5/10 * * * *",
+        scheduledTime: scheduledTime(),
+      });
+
+      const current = await getStored(env, "weather/current.json");
+      expect(current?.body).toEqual({
+        ...NORMALIZED_FREE_CURRENT,
+        rain: { "1h": 1.2 },
+      });
+      const onecall = await getStored(env, "weather/onecall.json");
+      expect(onecall?.body).toEqual({
+        ...NORMALIZED_ONECALL_CURRENT,
+        rain: { "1h": 1.2 },
+        snow: { "1h": 0.3 },
+      });
     });
 
     it("fetches only the free current API when onecall is disabled", async () => {
@@ -411,27 +479,30 @@ describe("mizuki-cron worker", () => {
       { name: "Bad", lat: 91, lon: 145.58 },
       { name: "Bad", lat: 43.33, lon: -181 },
       { lat: 43.33, lon: 145.58 },
-    ])("rejects invalid LOCATION %o without fetching", async (location) => {
-      await withLocalServer({ location }, async (local) => {
-        mockOpenWeather(() => new Response("unexpected", { status: 500 }));
-        const localWorker = local.getWorker("mizuki-cron");
-        await localWorker.scheduled({
-          cron: "5/10 * * * *",
-          scheduledTime: scheduledTime(),
+    ] as JsonObject[])(
+      "rejects invalid LOCATION %o without fetching",
+      async (location) => {
+        await withLocalServer({ location }, async (local) => {
+          mockOpenWeather(() => new Response("unexpected", { status: 500 }));
+          const localWorker = local.getWorker("mizuki-cron");
+          await localWorker.scheduled({
+            cron: "5/10 * * * *",
+            scheduledTime: scheduledTime(),
+          });
+          const localEnv = await localWorker.getEnv<TestEnv>();
+          expect(requests).toHaveLength(0);
+          expect(
+            await localEnv.R2_BUCKET.head("weather/current.json"),
+          ).toBeNull();
+          expect(
+            await localEnv.R2_BUCKET.head("weather/onecall.json"),
+          ).toBeNull();
+          const logs = JSON.stringify(local.getLogs());
+          expect(logs).toContain("weather config error");
+          expect(logs).not.toContain(TEST_API_KEY);
         });
-        const localEnv = await localWorker.getEnv<TestEnv>();
-        expect(requests).toHaveLength(0);
-        expect(
-          await localEnv.R2_BUCKET.head("weather/current.json"),
-        ).toBeNull();
-        expect(
-          await localEnv.R2_BUCKET.head("weather/onecall.json"),
-        ).toBeNull();
-        const logs = JSON.stringify(local.getLogs());
-        expect(logs).toContain("weather config error");
-        expect(logs).not.toContain(TEST_API_KEY);
-      });
-    });
+      },
+    );
 
     it("keeps the previous object on HTTP 500 and continues to the next endpoint", async () => {
       await env.R2_BUCKET.put(
@@ -462,7 +533,7 @@ describe("mizuki-cron worker", () => {
       expect(current?.body).toEqual({ marker: "previous" });
       expect(current?.object.httpMetadata?.cacheControl).toBe(CACHE_CONTROL);
       const onecall = await getStored(env, "weather/onecall.json");
-      expect(onecall?.body).toMatchObject({ endpoint: "onecall" });
+      expect(onecall?.body).toEqual(NORMALIZED_ONECALL_CURRENT);
     });
 
     it.each([401, 429])(
@@ -557,8 +628,8 @@ describe("mizuki-cron worker", () => {
     });
   });
 
-  describe("hourly cleanup", () => {
-    it("deletes expired D1 grants and expired session keys in one hourly run", async () => {
+  describe("daily cleanup", () => {
+    it("deletes expired D1 grants and expired session keys in one daily run", async () => {
       const now = Date.now();
       await seedGrant(env, "secret-expired-user", "expired-post", now - 60_000);
       await seedGrant(
@@ -579,7 +650,7 @@ describe("mizuki-cron worker", () => {
       );
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
 
@@ -656,7 +727,7 @@ describe("mizuki-cron worker", () => {
       });
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
 
@@ -716,7 +787,7 @@ describe("mizuki-cron worker", () => {
       );
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
 
@@ -724,7 +795,7 @@ describe("mizuki-cron worker", () => {
       expect(await env.SESSION.get(activeKey, "text")).not.toBeNull();
     });
 
-    it("caps session cleanup at 40 keys per hourly run", async () => {
+    it("caps session cleanup at 40 keys per daily run", async () => {
       const expired = singleSession(Date.now() - 10 * 60_000);
       const keys = Array.from({ length: 45 }, () => crypto.randomUUID());
       for (const key of keys) {
@@ -732,13 +803,13 @@ describe("mizuki-cron worker", () => {
       }
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
       expect((await env.SESSION.list()).keys).toHaveLength(5);
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
       expect((await env.SESSION.list()).keys).toHaveLength(0);
@@ -753,7 +824,7 @@ describe("mizuki-cron worker", () => {
       );
 
       await worker.scheduled({
-        cron: "0 * * * *",
+        cron: "0 3 * * *",
         scheduledTime: scheduledTime(),
       });
 

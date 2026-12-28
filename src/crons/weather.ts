@@ -5,20 +5,44 @@ const FREE_CURRENT_URL = "https://api.openweathermap.org/data/2.5/weather";
 const ONECALL_CURRENT_URL =
   "https://api.openweathermap.org/data/4.0/onecall/current";
 const WEATHER_UNITS = "metric";
-const WEATHER_LANG = "en";
+const WEATHER_LANG = "ja";
 const CURRENT_KEY = "weather/current.json";
 const ONECALL_KEY = "weather/onecall.json";
 const WEATHER_CONTENT_TYPE = "application/json; charset=utf-8";
-const WEATHER_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=60";
+const WEATHER_CACHE_CONTROL =
+  "public, max-age=14400, stale-while-revalidate=600";
 const FETCH_TIMEOUT_MS = 10_000;
+const SHARED_OPTIONAL_KEYS = ["rain", "snow"] as const;
 
 type EndpointName = "current" | "onecall";
+
+interface NormalizedWeather {
+  location: string;
+  timezone_offset: number;
+  dt: number;
+  weather: unknown[];
+  sunrise: number | null;
+  sunset: number | null;
+  temp: number;
+  feels_like: number;
+  pressure: number;
+  humidity: number;
+  dew_point: number | null;
+  uvi: number | null;
+  clouds: number;
+  visibility: number | null;
+  wind_speed: number;
+  wind_deg: number;
+  wind_gust: number | null;
+  rain?: unknown;
+  snow?: unknown;
+}
 
 interface EndpointConfig {
   name: EndpointName;
   key: string;
   baseUrl: string;
-  validate: (data: unknown) => boolean;
+  normalize: (data: unknown, locationName: string) => NormalizedWeather | null;
 }
 
 type FetchResult =
@@ -34,6 +58,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function finiteNumberOrNull(value: unknown): number | null {
+  return isFiniteNumber(value) ? value : null;
+}
+
 function isNonEmptyArray(value: unknown): value is unknown[] {
   return Array.isArray(value) && value.length > 0;
 }
@@ -42,23 +70,93 @@ function errorClassName(error: unknown): string {
   return error instanceof Error ? error.name : "UnknownError";
 }
 
-function validateFreeCurrent(data: unknown): boolean {
-  if (!isRecord(data)) {
-    return false;
+function addSharedOptionalFields(
+  source: Record<string, unknown>,
+  normalized: NormalizedWeather,
+): void {
+  for (const key of SHARED_OPTIONAL_KEYS) {
+    const value = source[key];
+    if (value !== undefined && value !== null) {
+      normalized[key] = value;
+    }
   }
-  return (
-    data.cod === 200 &&
-    isNonEmptyArray(data.weather) &&
-    isRecord(data.weather[0]) &&
-    isRecord(data.main) &&
-    isFiniteNumber(data.dt) &&
-    isRecord(data.coord)
-  );
 }
 
-function validateOneCallCurrent(data: unknown): boolean {
+function normalizeFreeCurrent(
+  data: unknown,
+  locationName: string,
+): NormalizedWeather | null {
+  if (!isRecord(data) || data.cod !== 200) {
+    return null;
+  }
+  const weather = data.weather;
+  const main = data.main;
+  const sys = data.sys;
+  const wind = data.wind;
+  const clouds = data.clouds;
+  if (
+    !isNonEmptyArray(weather) ||
+    !isRecord(weather[0]) ||
+    !isRecord(main) ||
+    !isRecord(sys) ||
+    !isRecord(wind) ||
+    !isRecord(clouds)
+  ) {
+    return null;
+  }
+
+  const timezoneOffset = data.timezone;
+  const dt = data.dt;
+  const temp = main.temp;
+  const feelsLike = main.feels_like;
+  const pressure = main.pressure;
+  const humidity = main.humidity;
+  const cloudPercent = clouds.all;
+  const windSpeed = wind.speed;
+  const windDeg = wind.deg;
+  if (
+    !isFiniteNumber(timezoneOffset) ||
+    !isFiniteNumber(dt) ||
+    !isFiniteNumber(temp) ||
+    !isFiniteNumber(feelsLike) ||
+    !isFiniteNumber(pressure) ||
+    !isFiniteNumber(humidity) ||
+    !isFiniteNumber(cloudPercent) ||
+    !isFiniteNumber(windSpeed) ||
+    !isFiniteNumber(windDeg)
+  ) {
+    return null;
+  }
+
+  const normalized: NormalizedWeather = {
+    location: locationName,
+    timezone_offset: timezoneOffset,
+    dt,
+    weather,
+    sunrise: finiteNumberOrNull(sys.sunrise),
+    sunset: finiteNumberOrNull(sys.sunset),
+    temp,
+    feels_like: feelsLike,
+    pressure,
+    humidity,
+    dew_point: null,
+    uvi: null,
+    clouds: cloudPercent,
+    visibility: finiteNumberOrNull(data.visibility),
+    wind_speed: windSpeed,
+    wind_deg: windDeg,
+    wind_gust: finiteNumberOrNull(wind.gust),
+  };
+  addSharedOptionalFields(data, normalized);
+  return normalized;
+}
+
+function normalizeOneCallCurrent(
+  data: unknown,
+  locationName: string,
+): NormalizedWeather | null {
   if (!isRecord(data)) {
-    return false;
+    return null;
   }
   if (
     !isFiniteNumber(data.lat) ||
@@ -66,17 +164,61 @@ function validateOneCallCurrent(data: unknown): boolean {
     typeof data.timezone !== "string" ||
     !isNonEmptyArray(data.data)
   ) {
-    return false;
+    return null;
   }
   const current = data.data[0];
-  return (
-    isRecord(current) &&
-    isFiniteNumber(current.dt) &&
-    isFiniteNumber(current.temp) &&
-    isFiniteNumber(current.humidity) &&
-    isNonEmptyArray(current.weather) &&
-    isRecord(current.weather[0])
-  );
+  if (!isRecord(current)) {
+    return null;
+  }
+  const weather = current.weather;
+  if (!isNonEmptyArray(weather) || !isRecord(weather[0])) {
+    return null;
+  }
+
+  const timezoneOffset = data.timezone_offset;
+  const dt = current.dt;
+  const temp = current.temp;
+  const feelsLike = current.feels_like;
+  const pressure = current.pressure;
+  const humidity = current.humidity;
+  const cloudPercent = current.clouds;
+  const windSpeed = current.wind_speed;
+  const windDeg = current.wind_deg;
+  if (
+    !isFiniteNumber(timezoneOffset) ||
+    !isFiniteNumber(dt) ||
+    !isFiniteNumber(temp) ||
+    !isFiniteNumber(feelsLike) ||
+    !isFiniteNumber(pressure) ||
+    !isFiniteNumber(humidity) ||
+    !isFiniteNumber(cloudPercent) ||
+    !isFiniteNumber(windSpeed) ||
+    !isFiniteNumber(windDeg)
+  ) {
+    return null;
+  }
+
+  const normalized: NormalizedWeather = {
+    location: locationName,
+    timezone_offset: timezoneOffset,
+    dt,
+    weather,
+    sunrise: finiteNumberOrNull(current.sunrise),
+    sunset: finiteNumberOrNull(current.sunset),
+    temp,
+    feels_like: feelsLike,
+    pressure,
+    humidity,
+    dew_point: finiteNumberOrNull(current.dew_point),
+    uvi: finiteNumberOrNull(current.uvi),
+    clouds: cloudPercent,
+    visibility: finiteNumberOrNull(current.visibility),
+    wind_speed: windSpeed,
+    wind_deg: windDeg,
+    wind_gust: finiteNumberOrNull(current.wind_gust),
+  };
+  addSharedOptionalFields(current, normalized);
+  return normalized;
 }
 
 async function fetchEndpoint(
@@ -153,7 +295,7 @@ export async function syncWeather(env: Env): Promise<void> {
       name: "current",
       key: CURRENT_KEY,
       baseUrl: FREE_CURRENT_URL,
-      validate: validateFreeCurrent,
+      normalize: normalizeFreeCurrent,
     });
   }
   if (types.onecall) {
@@ -161,7 +303,7 @@ export async function syncWeather(env: Env): Promise<void> {
       name: "onecall",
       key: ONECALL_KEY,
       baseUrl: ONECALL_CURRENT_URL,
-      validate: validateOneCallCurrent,
+      normalize: normalizeOneCallCurrent,
     });
   }
   if (endpoints.length === 0) {
@@ -209,7 +351,8 @@ export async function syncWeather(env: Env): Promise<void> {
       continue;
     }
     summary.fetched += 1;
-    if (!endpoint.validate(result.data)) {
+    const normalized = endpoint.normalize(result.data, location.name);
+    if (!normalized) {
       summary.skipped += 1;
       console.error("weather invalid response", {
         endpoint: endpoint.name,
@@ -219,15 +362,7 @@ export async function syncWeather(env: Env): Promise<void> {
     }
 
     const fetchedAt = new Date().toISOString();
-    const payload = {
-      provider: "OpenWeather",
-      endpoint: endpoint.name,
-      fetchedAt,
-      location,
-      units: WEATHER_UNITS,
-      lang: WEATHER_LANG,
-      data: result.data,
-    };
+    const payload = normalized;
 
     try {
       await env.R2_BUCKET.put(endpoint.key, JSON.stringify(payload), {

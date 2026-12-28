@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { runHourlyCleanup } from "./crons/hourly-cleanup.ts";
+import { runDailyCleanup } from "./crons/daily-cleanup.ts";
 import { syncWeather } from "./crons/weather.ts";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -10,8 +10,8 @@ export default {
     if (controller.cron === "5/10 * * * *") {
       return syncWeather(env);
     }
-    if (controller.cron === "0 * * * *") {
-      return runHourlyCleanup(env);
+    if (controller.cron === "0 3 * * *") {
+      return runDailyCleanup(env);
     }
     console.warn("Unknown cron schedule", controller.cron);
   },

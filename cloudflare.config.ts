@@ -9,7 +9,7 @@ export default defineConfig({
     workersDev: false,
     env: {
       LOCATION: bindings.json({
-        name: "Nemuro",
+        name: "根室市",
         lat: 43.3301518,
         lon: 145.5833876,
       }),
@@ -24,7 +24,7 @@ export default defineConfig({
     },
     triggers: [
       triggers.scheduled({ schedule: "5/10 * * * *" }),
-      triggers.scheduled({ schedule: "0 * * * *" }),
+      triggers.scheduled({ schedule: "0 3 * * *" }),
     ],
     placement: { mode: "smart" },
     observability: {

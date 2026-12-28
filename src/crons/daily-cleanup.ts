@@ -5,7 +5,7 @@ function errorClassName(error: unknown): string {
   return error instanceof Error ? error.name : "UnknownError";
 }
 
-export async function runHourlyCleanup(env: Env): Promise<void> {
+export async function runDailyCleanup(env: Env): Promise<void> {
   try {
     await cleanupExpiredGrants(env);
   } catch (error) {
