@@ -1,10 +1,8 @@
-import { unflatten } from "devalue";
+import { parseSessionMap, SESSION_KEY_UUID_REGEX } from "../session-data.ts";
 
 const MAX_KEYS_PER_RUN = 40;
 const GRACE_MS = 300_000;
 const MAX_LIST_PAGES = 5;
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -18,22 +16,8 @@ function evaluateSession(
   raw: string,
   cutoff: number,
 ): "expired" | "active" | "invalid" {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return "invalid";
-  }
-  if (typeof parsed !== "number" && !Array.isArray(parsed)) {
-    return "invalid";
-  }
-  let value: unknown;
-  try {
-    value = unflatten(parsed, { URL: (href: string) => new URL(href) });
-  } catch {
-    return "invalid";
-  }
-  if (!(value instanceof Map) || value.size === 0) {
+  const value = parseSessionMap(raw);
+  if (!value) {
     return "invalid";
   }
   for (const entry of value.values()) {
@@ -90,7 +74,10 @@ export async function cleanupExpiredSessions(env: Env): Promise<void> {
       if (summary.read >= MAX_KEYS_PER_RUN) {
         break;
       }
-      if (key.expiration !== undefined || !UUID_REGEX.test(key.name)) {
+      if (
+        key.expiration !== undefined ||
+        !SESSION_KEY_UUID_REGEX.test(key.name)
+      ) {
         summary.skipped += 1;
         continue;
       }

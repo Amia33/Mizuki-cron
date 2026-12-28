@@ -21,6 +21,7 @@ Cloudflare:
 - Hono CLI runs the app through Vite, so `c.env` has the real local bindings automatically.
 - `bindings` is imported from `cf/config`: `bindings.kv()`, `bindings.d1()`, `bindings.r2()`, `bindings.text('value')`. Local bindings need no IDs or options, and Hono CLI uses local namespaces, so there is no need to read the `cf/config` types. Do not create Cloudflare resources (KV, D1, R2) or set IDs unless the user asks.
 - A secret (a password, a signing key) is `bindings.secret()`. Put its local value in `.dev.vars` as `NAME=value`; the file is gitignored.
+- `pnpm purge-grants -- --type <post|gallery> --slug <slug> [--dry-run] [--force]` revokes unlock grants in D1 and matching Astro session KV entries. It uses the local `cf` CLI and requires `cf auth login` or `CLOUDFLARE_API_TOKEN`.
 
 ## Hono CLI
 

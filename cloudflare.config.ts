@@ -1,5 +1,6 @@
 import { defineConfig, bindings, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+import { AUTH_DB_ID, SESSION_KV_ID } from "./src/constants.ts";
 
 export default defineConfig({
   worker: {
@@ -19,8 +20,8 @@ export default defineConfig({
         storeId: "c5b03c1fc22547d0bb1ee70629d4b6dd",
         secretName: "OPENWEATHER_APIKEY",
       }),
-      AUTH_DB: bindings.d1({ id: "08239fa0-71ab-443c-8250-fc63abc98802" }),
-      SESSION: bindings.kv({ id: "99f702eac64c427eb2a2a242eb16c3ba" }),
+      AUTH_DB: bindings.d1({ id: AUTH_DB_ID }),
+      SESSION: bindings.kv({ id: SESSION_KV_ID }),
     },
     triggers: [
       triggers.scheduled({ schedule: "5/10 * * * *" }),

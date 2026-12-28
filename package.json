@@ -18,6 +18,7 @@
     "deploy": "cf deploy",
     "typecheck": "cf workers types && tsc",
     "test": "cf build && vitest run",
+    "purge-grants": "node scripts/purge-grants.mjs",
     "prepare": "husky"
   },
   "dependencies": {
